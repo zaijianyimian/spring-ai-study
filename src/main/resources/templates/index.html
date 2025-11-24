@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spring AI Chat</title>
+  <script src="https://cdn.jsdelivr.net/npm/markdown-it@14.0.0/dist/markdown-it.min.js"></script>
+  
+  <style>
+    :root {
+      --primary-color: #10a37f;
+      --bg-color: #f7f7f8;
+      --sidebar-width: 260px;
+      --border-color: #e5e7eb;
+      --error-color: #ef4444;
+      --warn-color: #f59e0b;
+    }
+
+    body { margin: 0; padding: 0; font-family: 'Inter', system-ui, sans-serif; }
+
+    #app { display: flex; height: 100vh; width: 100vw; overflow: hidden; position: relative; }
+
+    /* --- 顶部提示条 --- */
+    .banner {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      padding: 6px;
+      font-size: 0.85rem;
+      z-index: 2000;
+      color: white;
+      animation: slideDown 0.3s ease-out;
+    }
+    .banner.error { background-color: var(--error-color); }
+    .banner.warning { background-color: var(--warn-color); }
+    
+    @keyframes slideDown { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+
+    /* --- 侧边栏 --- */
+    .sidebar {
+      width: var(--sidebar-width);
+      background-color: #202123;
+      color: white;
+      display: flex;
+      flex-direction: column;
+      padding: 10px;
+      transition: transform 0.3s;
+      flex-shrink: 0;
+    }
+
+    .new-chat-btn {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px;
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px;
+      cursor: pointer;
+      background: transparent;
+      color: white;
+      transition: background 0.2s;
+      margin-bottom: 20px;
+    }
+    .new-chat-btn:hover { background-color: rgba(255,255,255,0.1); }
+
+    .history-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .history-item {
+      padding: 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      color: #ececf1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 0.9rem;
+      transition: background 0.2s;
+    }
+    .history-item:hover { background-color: #2A2B32; }
+    .history-item.active { background-color: #343541; }
+
+    /* --- 主聊天区域 --- */
+    .main-chat-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg-color);
+      position: relative;
+    }
+
+    .chat-header {
+      background: white;
+      height: 60px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+    .mobile-menu-btn {
+      position: absolute; left: 15px;
+      display: none;
+      background: none; border: none; font-size: 1.5rem; cursor: pointer;
+    }
+
+    /* 消息列表 */
+    .message-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      scroll-behavior: smooth;
+      padding-top: 40px; /* 为顶部提示条留空间 */
+    }
+
+    .welcome-screen {
+      height: 80%; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; color: #6b7280;
+    }
+
+    .message-row {
+      max-width: 800px; margin: 0 auto 24px; display: flex; gap: 16px;
+    }
+    .message-row.user { flex-direction: row-reverse; }
+
+    .avatar {
+      width: 36px; height: 36px; border-radius: 4px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .user .avatar { background: #9ca3af; }
+    .ai .avatar { background: #10a37f; color: white; }
+
+    .bubble {
+      padding: 12px 16px; border-radius: 8px;
+      line-height: 1.6; font-size: 0.95rem;
+      background: white; box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+      word-wrap: break-word;
+    }
+    .user .bubble { background: #95ec69; color: black; }
+    
+    /* 输入框区域 */
+    .input-area {
+      padding: 20px;
+      background: white;
+      border-top: 1px solid var(--border-color);
+    }
+    .input-wrapper {
+      max-width: 800px; margin: 0 auto;
+      position: relative;
+      border: 1px solid #e5e7eb; border-radius: 12px;
+      padding: 8px 12px;
+      display: flex; align-items: flex-end; gap: 10px;
+      background: white;
+      box-shadow: 0 0 10px rgba(0,0,0,0.05);
+    }
+    .input-wrapper:focus-within { border-color: #10a37f; }
+
+    textarea {
+      flex: 1; border: none; outline: none; resize: none;
+      max-height: 200px; font-family: inherit; font-size: 1rem;
+      padding: 4px 0;
+    }
+
+    .send-btn {
+      background: #10a37f; color: white; border: none;
+      width: 32px; height: 32px; border-radius: 6px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
+    }
+    .send-btn:disabled { background: #e5e7eb; cursor: not-allowed; }
+
+    /* Markdown 样式 */
+    .markdown-body pre { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow-x: auto; }
+    
+    @media (max-width: 768px) {
+      .sidebar { position: absolute; height: 100%; z-index: 100; transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); }
+      .mobile-menu-btn { display: block; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="app">
+  <!-- 提示信息 -->
+  <div v-if="bannerMessage" class="banner" :class="bannerType">
+    {{ bannerMessage }}
+  </div>
+
+  <!-- 左侧边栏 -->
+  <aside class="sidebar" :class="{ 'open': isSidebarOpen }">
+    <button class="new-chat-btn" @click="startNewChat">
+      <span>+</span> 新建对话
+    </button>
+    
+    <div class="history-list">
+      <div 
+        v-for="id in historyList" 
+        :key="id"
+        class="history-item"
+        :class="{ 'active': id === chatId }"
+        @click="loadChat(id)"
+      >
+        💬 {{ formatChatId(id) }}
+      </div>
+      <div v-if="historyList.length === 0" style="text-align: center; color: #666; font-size: 0.8rem; margin-top: 20px;">
+        暂无历史记录
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右侧主界面 -->
+  <main class="main-chat-area">
+    <div v-if="isSidebarOpen" @click="isSidebarOpen = false" style="position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:90;"></div>
+
+    <header class="chat-header">
+      <button class="mobile-menu-btn" @click="isSidebarOpen = true">☰</button>
+      <span style="font-weight: 700;">Spring AI Assistant</span>
+    </header>
+
+    <div class="message-container" ref="msgBox">
+      <div v-if="messages.length === 0" class="welcome-screen">
+        <h2>Spring AI Chat</h2>
+        <p>选择左侧历史记录或开始新对话</p>
+        <p v-if="isDemoMode" style="font-size: 0.8rem; color: #f59e0b; margin-top:10px;">⚠️ 当前为演示模式 (未连接到后端)</p>
+      </div>
+
+      <div v-for="(msg, i) in messages" :key="i" class="message-row" :class="msg.role">
+        <div class="avatar">{{ msg.role === 'user' ? '👤' : '🤖' }}</div>
+        <div class="bubble">
+          <div v-if="msg.role === 'ai'" class="markdown-body" v-html="renderMd(msg.content)"></div>
+          <div v-else>{{ msg.content }}</div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="input-area">
+      <div class="input-wrapper">
+        <textarea 
+          v-model="input" 
+          rows="1" 
+          placeholder="发送消息..." 
+          @keydown.enter.prevent="send"
+          @input="resizeTextarea"
+          ref="textarea"
+          :disabled="loading"
+        ></textarea>
+        <button class="send-btn" @click="send" :disabled="!input.trim() || loading">➤</button>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script type="module">
+import { createApp, ref, onMounted, nextTick } from 'https://unpkg.com/vue@3/dist/vue.esm-browser.js';
+
+createApp({
+  setup() {
+    // --- 配置 ---
+    const API_BASE = 'http://localhost:8080'; 
+    
+    // --- 状态 ---
+    const messages = ref([]);
+    const input = ref('');
+    const loading = ref(false);
+    const chatId = ref('');
+    const historyList = ref([]);
+    const isSidebarOpen = ref(false);
+    const bannerMessage = ref('');
+    const bannerType = ref('error'); // error | warning
+    const isDemoMode = ref(false); // 是否处于演示模式
+    
+    const msgBox = ref(null);
+    const textarea = ref(null);
+    
+    // Markdown
+    const md = window.markdownit ? window.markdownit() : { render: t => t };
+    const renderMd = (text) => md.render(text);
+
+    const showBanner = (msg, type = 'error') => {
+      bannerMessage.value = msg;
+      bannerType.value = type;
+      setTimeout(() => bannerMessage.value = '', 5000);
+    };
+
+    // --- 模拟数据 (用于 Fallback) ---
+    const mockHistory = ['session-demo-1', 'session-demo-2'];
+    const mockChats = {
+      'session-demo-1': [
+        { role: 'user', content: '你好，这是模拟数据吗？' },
+        { role: 'assistant', content: '是的！由于无法连接到后端，已自动切换到**演示模式**。' }
+      ]
+    };
+
+    // 1. 获取历史记录列表
+    const fetchHistory = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/ai/history/chat`, { method: 'GET' });
+        if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
+        const data = await res.json();
+        historyList.value = data.reverse(); 
+        isDemoMode.value = false;
+      } catch (e) {
+        console.warn("后端连接失败，切换到演示模式", e);
+        // 自动降级处理
+        isDemoMode.value = true;
+        historyList.value = [...mockHistory];
+        showBanner('无法连接到后端 (localhost:8080)，已切换至演示模式', 'warning');
+      }
+    };
+
+    // 2. 加载某个会话
+    const loadChat = async (id) => {
+      if (loading.value) return;
+      chatId.value = id;
+      isSidebarOpen.value = false;
+      messages.value = []; 
+
+      // 演示模式处理
+      if (isDemoMode.value) {
+        const mockMsgs = mockChats[id] || [{ role: 'assistant', content: '这是一个新的演示会话。' }];
+        messages.value = mockMsgs.map(m => ({ 
+          role: m.role === 'user' ? 'user' : 'ai', 
+          content: m.content 
+        }));
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/ai/history/chat/${id}`);
+        if (!res.ok) throw new Error(`HTTP Error: ${res.status}`);
+        
+        const historyData = await res.json(); 
+        messages.value = historyData.map(msg => ({
+          role: msg.role === 'user' ? 'user' : 'ai',
+          content: msg.content || ''
+        }));
+        scrollToBottom();
+      } catch (e) {
+        console.error("加载会话详情失败", e);
+        showBanner('加载聊天记录失败');
+        messages.value.push({ role: 'ai', content: '⚠️ 加载失败，请检查后端。' });
+      }
+    };
+
+    // 3. 新建会话
+    const startNewChat = () => {
+      const newId = crypto.randomUUID ? crypto.randomUUID() : 'session-' + Date.now();
+      chatId.value = newId;
+      messages.value = [];
+      isSidebarOpen.value = false;
+      historyList.value.unshift(newId);
+    };
+
+    // 4. 发送消息
+    const send = async () => {
+      const text = input.value.trim();
+      if (!text || loading.value) return;
+
+      if (!chatId.value) startNewChat();
+
+      messages.value.push({ role: 'user', content: text });
+      input.value = '';
+      resizeTextarea();
+      scrollToBottom();
+      
+      loading.value = true;
+      messages.value.push({ role: 'ai', content: '' });
+
+      // 演示模式处理
+      if (isDemoMode.value) {
+        await simulateStreamResponse("【演示回复】后端未连接。这是一条模拟回复，证明前端界面正常工作。\n\n```java\nSystem.out.println(\"Hello World\");\n```");
+        loading.value = false;
+        return;
+      }
+
+      try {
+        const formData = new URLSearchParams();
+        formData.append('prompt', text);
+        formData.append('chatId', chatId.value);
+
+        const res = await fetch(`${API_BASE}/ai/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formData
+        });
+
+        if (!res.ok) throw new Error('网络请求失败');
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunk = decoder.decode(value, { stream: true });
+          messages.value[messages.value.length - 1].content += chunk;
+          scrollToBottom();
+        }
+
+      } catch (e) {
+        console.error(e);
+        showBanner('消息发送失败，请检查网络');
+        messages.value[messages.value.length - 1].content = `Error: 连接失败。`;
+      } finally {
+        loading.value = false;
+      }
+    };
+
+    // 模拟流式回复 (用于演示模式)
+    const simulateStreamResponse = async (fullText) => {
+      const chars = fullText.split('');
+      for (const char of chars) {
+        messages.value[messages.value.length - 1].content += char;
+        await scrollToBottom();
+        await new Promise(r => setTimeout(r, 30)); // 模拟打字延迟
+      }
+    };
+
+    // --- 辅助函数 ---
+    const scrollToBottom = async () => {
+      await nextTick();
+      if (msgBox.value) msgBox.value.scrollTop = msgBox.value.scrollHeight;
+    };
+    
+    const resizeTextarea = () => {
+      if (textarea.value) {
+        textarea.value.style.height = 'auto';
+        textarea.value.style.height = textarea.value.scrollHeight + 'px';
+      }
+    };
+
+    const formatChatId = (id) => {
+      if (!id) return 'Unknown';
+      return id.length > 15 ? id.substring(0, 15) + '...' : id;
+    };
+
+    onMounted(() => {
+      fetchHistory(); 
+      startNewChat();
+    });
+
+    return {
+      messages, input, loading, chatId, historyList, isSidebarOpen, 
+      bannerMessage, bannerType, isDemoMode,
+      msgBox, textarea,
+      send, startNewChat, loadChat, renderMd, resizeTextarea, formatChatId
+    };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
